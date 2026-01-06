@@ -96,12 +96,7 @@ Linux_Incident_Time_Machine/
 ├── correlation.py         # Correlation engine
 ├── statistics.py          # Statistical analysis and baselines
 └── ip_tracker.py          # IP address tracking
-│
-└── tests/                 # Test suite
-    ├── __init__.py
-    ├── test_models.py     # Model tests
-    ├── test_parser.py     # Parser tests
-    └── test_timeline.py   # Timeline tests
+
 ```
 
 ### Usage
@@ -343,7 +338,7 @@ Use --verbose to show all events
 EVENT TIMELINE (23 events)
 ======================================================================
 
-📅 2024-01-15
+📅 2025-01-15
 [10:23:15] ✓ uid_1000 logged in via pts/0
 [10:23:20] ✓ uid_1000 executed: ls -la
 [10:25:10] ⚠ uid_1000 used sudo to execute: systemctl restart nginx
@@ -364,7 +359,7 @@ SUMMARY
   ⚠ Privilege escalations: 3
   🔥 Destructive actions: 1
 
-  Time range: 2024-01-15 10:23:15 → 2024-01-15 18:45:30
+  Time range: 2025-01-15 10:23:15 → 2025-01-15 18:45:30
 ```
 
 ### Development
@@ -495,12 +490,8 @@ Linux_Incident_Time_Machine/
 ├── correlation.py          # Korelasyon motoru
 ├── statistics.py          # İstatistiksel analiz ve baseline'lar
 └── ip_tracker.py          # IP adresi takibi
-│
-└── tests/                 # Test paketi
-    ├── __init__.py
-    ├── test_models.py     # Model testleri
-    ├── test_parser.py     # Parser testleri
-    └── test_timeline.py   # Timeline testleri
+
+
 ```
 
 ### Kullanım
@@ -742,7 +733,7 @@ Use --verbose to show all events
 EVENT TIMELINE (23 events)
 ======================================================================
 
-📅 2024-01-15
+📅 2025-01-15
 [10:23:15] ✓ uid_1000 logged in via pts/0
 [10:23:20] ✓ uid_1000 executed: ls -la
 [10:25:10] ⚠ uid_1000 used sudo to execute: systemctl restart nginx
@@ -763,7 +754,7 @@ SUMMARY
   ⚠ Privilege escalations: 3
   🔥 Destructive actions: 1
 
-  Time range: 2024-01-15 10:23:15 → 2024-01-15 18:45:30
+  Time range: 2025-01-15 10:23:15 → 2025-01-15 18:45:30
 ```
 
 ### Geliştirme
