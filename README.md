@@ -26,16 +26,21 @@ The recommended Linux setup is:
 ./run.sh
 ```
 
-`run.sh` detects the Linux distribution, finds Python 3.10+, creates `.venv`, installs only when the environment or dependency definition requires it, verifies the `litm` entry point, and then prints usage commands. It keeps normal output short. If setup fails, it shows the detailed log path and the last relevant log lines.
+`run.sh` detects the Linux distribution, checks whether `auditd` is installed, enabled, and active, finds Python 3.10+, creates `.venv`, installs only when the environment or dependency definition requires it, and creates `/usr/local/bin/litm` so the command remains available after the script exits. Missing or disabled `auditd` produces an actionable warning but does not prevent analysis of exported evidence. The script uses `sudo` for the launcher only when required and refuses to overwrite an unrelated command. Set `LITM_BIN_DIR` to select another launcher directory. Normal output stays short; setup failures show the detailed log path and the last relevant log lines.
 
 ![Idempotent Linux bootstrap](docs/screenshots/bootstrap.png)
 
 After setup:
 
 ```bash
-.venv/bin/litm /var/log/audit/audit.log
-.venv/bin/litm --help
+litm /path/to/exported/audit.log
+litm  # auto-discover a local auditd log when available
+litm --help
 ```
+
+Activating `.venv` is optional after the launcher has been installed.
+
+With no input argument, LITM discovers the configured `log_file` from `/etc/audit/auditd.conf` and then checks conventional Linux Audit locations. `/var/log/auth.log` is a syslog authentication file, not a Linux Audit log, and is intentionally rejected rather than parsed with incorrect semantics.
 
 Manual installation is also supported:
 

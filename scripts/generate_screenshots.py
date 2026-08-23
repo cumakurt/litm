@@ -127,22 +127,23 @@ CAPTURES = [
 ]
 
 
-def run(command: list[str]) -> str:
+def run(command: list[str], overrides: dict[str, str] | None = None) -> str:
     """Run a capture command and return combined, deterministic text."""
 
     environment = os.environ.copy()
     environment["NO_COLOR"] = "1"
+    if overrides:
+        environment.update(overrides)
     result = subprocess.run(
         command,
         cwd=ROOT,
         env=environment,
         text=True,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         check=False,
     )
     output = result.stdout
-    if result.stderr:
-        output += ("\n" if output else "") + result.stderr
     if result.returncode != 0:
         raise RuntimeError(
             f"Capture command failed ({result.returncode}): {' '.join(command)}\n{output}"
@@ -183,9 +184,18 @@ def chromium_screenshot(chromium: str, source: Path, target: Path, height: int) 
 
 def generate_terminal_captures(chromium: str, temporary: Path) -> None:
     for capture in CAPTURES:
+        overrides: dict[str, str] = {}
+        launcher_dir: Path | None = None
+        if capture.filename == "bootstrap.png":
+            launcher_dir = temporary / "launcher-bin"
+            overrides["LITM_BIN_DIR"] = str(launcher_dir)
+            overrides["PATH"] = f"{launcher_dir}:{os.environ['PATH']}"
+        output = run(capture.command, overrides)
+        if launcher_dir is not None:
+            output = output.replace(str(launcher_dir), "/usr/local/bin")
         source = temporary / f"{capture.filename}.html"
         source.write_text(
-            terminal_html(capture.display_command, run(capture.command)),
+            terminal_html(capture.display_command, output),
             encoding="utf-8",
         )
         chromium_screenshot(chromium, source, OUTPUT / capture.filename, capture.height)

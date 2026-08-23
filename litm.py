@@ -21,6 +21,7 @@ from models import AuditEvent, RiskLevel, EventType
 from parser import AuditLogParser
 from timeline import TimelineService, TimelineEvent
 from utils import (
+    discover_audit_log_path,
     sanitize_terminal_text,
     setup_logging,
     validate_audit_log_file,
@@ -82,9 +83,21 @@ class CLI:
             # Multi-file analysis
             audit_log_paths = [Path(p) for p in args.merge]
         else:
-            audit_log_path = Path(
-                args.audit_log if args.audit_log else self.config.default_audit_log
-            )
+            if args.audit_log:
+                audit_log_path = Path(args.audit_log)
+            else:
+                discovered_path = discover_audit_log_path(self.config.default_audit_log)
+                if discovered_path is None:
+                    self._error(
+                        "No local Linux Audit log was found. LITM does not parse "
+                        "/var/log/auth.log because it uses syslog format."
+                    )
+                    self._error(
+                        "Pass an audit.log file explicitly, or install and start auditd "
+                        "to collect local Linux Audit records."
+                    )
+                    raise SystemExit(2)
+                audit_log_path = discovered_path
             audit_log_paths = [audit_log_path]
 
         if args.output_file:

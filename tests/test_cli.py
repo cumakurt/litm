@@ -65,6 +65,20 @@ def test_invalid_file_and_timestamp_have_usage_exit_codes() -> None:
     assert "Invalid start time" in invalid_time.stderr
 
 
+def test_syslog_auth_input_is_rejected_with_forensic_format_guidance(tmp_path: Path) -> None:
+    auth_log = tmp_path / "auth.log"
+    auth_log.write_text(
+        "Aug 23 19:25:00 host sshd[10]: Accepted publickey for analyst\n",
+        encoding="utf-8",
+    )
+
+    result = run_cli(str(auth_log))
+
+    assert result.returncode == 2
+    assert "does not appear to contain Linux Audit records" in result.stderr
+    assert "syslog format" in result.stderr
+
+
 def test_human_output_has_no_ansi_when_redirected_or_no_color_is_set() -> None:
     result = run_cli(str(FIXTURES / "sudo.log"), "--verbose", "--no-color", env={"NO_COLOR": "1"})
 

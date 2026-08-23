@@ -5,6 +5,7 @@ Utility functions for Linux Incident Time Machine.
 import copy
 import logging
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -162,6 +163,48 @@ def validate_audit_log_file(filepath: Path, max_size_mb: int = 1000) -> None:
         raise ValueError(
             f"Audit log file too large ({size_mb:.1f}MB > {max_size_mb}MB): {filepath}"
         )
+
+    try:
+        with filepath.open("r", encoding="utf-8", errors="replace") as stream:
+            sample = stream.read(65_536)
+    except OSError as exc:
+        raise ValueError(f"Audit log file cannot be sampled: {filepath}: {exc}") from exc
+    record_prefix = re.compile(r"(?m)^(?:node=\S+\s+)?type=[A-Z0-9_]+\b")
+    if not record_prefix.search(sample) and "msg=audit(" not in sample:
+        raise ValueError(
+            f"Input does not appear to contain Linux Audit records: {filepath}. "
+            "Files such as /var/log/auth.log use syslog format and are not supported."
+        )
+
+
+def discover_audit_log_path(
+    configured_path: Path,
+    auditd_config: Path = Path("/etc/audit/auditd.conf"),
+) -> Path | None:
+    """Discover an existing Linux Audit log without treating syslog as Audit evidence."""
+
+    candidates = [Path(configured_path)]
+    try:
+        with auditd_config.open("r", encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                content = line.split("#", 1)[0].strip()
+                key, separator, value = content.partition("=")
+                if separator and key.strip() == "log_file" and value.strip():
+                    candidates.append(Path(value.strip().strip('"')))
+                    break
+    except (FileNotFoundError, PermissionError, IsADirectoryError, OSError):
+        pass
+
+    candidates.extend((Path("/var/log/audit/audit.log"), Path("/var/log/audit.log")))
+    seen: set[Path] = set()
+    for candidate in candidates:
+        normalized = candidate.expanduser()
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        if normalized.is_file():
+            return normalized
+    return None
 
 
 def sanitize_terminal_text(value: object) -> str:
