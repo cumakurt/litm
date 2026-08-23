@@ -1,0 +1,4 @@
+type=SYSCALL msg=audit(1700000020.200:102): arch=c000003e syscall=42 success=yes exit=0 ppid=402 pid=403 auid=1000 uid=1000 gid=1000 euid=1000 tty=pts0 ses=7 exe="/usr/bin/ssh"
+type=EXECVE msg=audit(1700000020.200:102): argc=2 a0="ssh" a1="analyst@2001:db8::10"
+type=SOCKADDR msg=audit(1700000020.200:102): saddr=0A0000160000000020010DB8000000000000000000000010
+type=EOE msg=audit(1700000020.200:102):

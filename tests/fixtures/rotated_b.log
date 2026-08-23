@@ -1,0 +1,3 @@
+type=SYSCALL msg=audit(1700000110.000:201): syscall=59 ppid=600 pid=601 auid=1000 uid=1000 euid=1000 ses=9 tty=pts1 exe="/usr/bin/echo"
+type=EXECVE msg=audit(1700000110.000:201): argc=2 a0="echo" a1="second"
+type=EOE msg=audit(1700000110.000:201):

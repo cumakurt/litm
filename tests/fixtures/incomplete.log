@@ -1,0 +1,4 @@
+type=SYSCALL msg=audit(1700000030.300:103): arch=c000003e syscall=59 success=yes exit=0 ppid=403 pid=404 auid=1000 uid=1000 euid=1000 tty=pts0 ses=7 exe="/usr/bin/true"
+type=EOE msg=audit(1700000030.300:103):
+type=EXECVE msg=audit(1700000040.400:104): argc=2 a0="echo" a1=68656C6C6F20776F726C64
+type=EOE msg=audit(1700000040.400:104):

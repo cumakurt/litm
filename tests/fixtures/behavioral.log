@@ -1,0 +1,40 @@
+type=USER_CMD msg=audit(1700001000.000:400): pid=900 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001000.000:400):
+type=USER_CMD msg=audit(1700001010.000:401): pid=901 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001010.000:401):
+type=USER_CMD msg=audit(1700001020.000:402): pid=902 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001020.000:402):
+type=USER_CMD msg=audit(1700001030.000:403): pid=903 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001030.000:403):
+type=USER_CMD msg=audit(1700001040.000:404): pid=904 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001040.000:404):
+type=USER_CMD msg=audit(1700001050.000:405): pid=905 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001050.000:405):
+type=USER_CMD msg=audit(1700001060.000:406): pid=906 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001060.000:406):
+type=USER_CMD msg=audit(1700001070.000:407): pid=907 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001070.000:407):
+type=USER_CMD msg=audit(1700001080.000:408): pid=908 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001080.000:408):
+type=USER_CMD msg=audit(1700001090.000:409): pid=909 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001090.000:409):
+type=USER_CMD msg=audit(1700001100.000:410): pid=910 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001100.000:410):
+type=USER_CMD msg=audit(1700001110.000:411): pid=911 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001110.000:411):
+type=USER_CMD msg=audit(1700001120.000:412): pid=912 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001120.000:412):
+type=USER_CMD msg=audit(1700001130.000:413): pid=913 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001130.000:413):
+type=USER_CMD msg=audit(1700001140.000:414): pid=914 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001140.000:414):
+type=USER_CMD msg=audit(1700001150.000:415): pid=915 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001150.000:415):
+type=USER_CMD msg=audit(1700001160.000:416): pid=916 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001160.000:416):
+type=USER_CMD msg=audit(1700001170.000:417): pid=917 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001170.000:417):
+type=USER_CMD msg=audit(1700001180.000:418): pid=918 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="echo baseline"
+type=EOE msg=audit(1700001180.000:418):
+type=USER_CMD msg=audit(1700005000.000:419): pid=919 uid=1000 auid=1000 ses=12 acct="analyst" tty=pts2 cmd="nmap 192.0.2.99"
+type=EOE msg=audit(1700005000.000:419):

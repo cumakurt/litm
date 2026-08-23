@@ -1,0 +1,4 @@
+type=USER_LOGIN msg=audit(1700000050.500:105): pid=500 uid=0 auid=1000 ses=8 acct="analyst" addr=192.0.2.25 terminal=ssh res=success
+type=EOE msg=audit(1700000050.500:105):
+type=USER_END msg=audit(1700000060.600:106): pid=500 uid=0 auid=1000 ses=8 acct="analyst" addr=192.0.2.25 terminal=ssh res=success
+type=EOE msg=audit(1700000060.600:106):

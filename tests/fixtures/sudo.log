@@ -1,0 +1,3 @@
+type=SYSCALL msg=audit(1700000010.100:101): arch=c000003e syscall=59 success=yes exit=0 ppid=401 pid=402 auid=1000 uid=1000 gid=1000 euid=0 suid=0 fsuid=0 egid=0 sgid=0 fsgid=0 tty=pts0 ses=7 exe="/usr/bin/sudo"
+type=EXECVE msg=audit(1700000010.100:101): argc=3 a0="sudo" a1="-n" a2="id"
+type=EOE msg=audit(1700000010.100:101):

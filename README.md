@@ -1,792 +1,401 @@
 # Linux Incident Time Machine
 
-[English](#english) | [Türkçe](#türkçe)
+LITM is an offline Linux Audit log parser and timeline generator for SOC and DFIR work. It correlates records by `msg=audit(timestamp:serial)`, preserves source provenance, classifies a deliberately limited set of observable risks, and exports the same timeline to human, JSON, CSV, HTML, and PDF formats.
 
----
+![LITM incident timeline](docs/screenshots/timeline.png)
 
-<a name="english"></a>
-## English
+> [!IMPORTANT]
+> LITM is an analysis aid, not a source of ground truth. A missing record is reported as incomplete correlation, not as proof of log tampering. Temporal correlation is not proof of coordination, and an identity transition is not automatically a malicious privilege escalation.
 
-A tool for generating human-readable, event-based timelines from Linux `audit.log` files. Designed for SOC analysts to quickly understand security events and present findings to management.
+## Highlights
 
-![Linux Incident Time Machine](litm.png)
+- Correlates `SYSCALL`, `EXECVE`, `CWD`, multiple `PATH`, `PROCTITLE`, `SOCKADDR`, and `EOE` records by Audit message ID.
+- Normalizes `auid`, `uid`, `euid`, saved/filesystem IDs, groups, PID, PPID, audit session, TTY, command arguments, paths, and network endpoints without conflating their meanings.
+- Preserves audit serial, message ID, source file, first source line, and contributing record types.
+- Uses exact executable basenames and argument boundaries instead of command substrings for built-in command classification.
+- Separates severity from confidence and includes detection reasons plus evidence in machine reports.
+- Protects terminal output from control-sequence injection, HTML/PDF from markup injection, and CSV from spreadsheet-formula injection.
+- Produces a responsive, searchable, self-contained HTML report with no CDN or external network dependency.
+- Installs as `litm`, continues to support `python litm.py`, and includes an idempotent Linux bootstrap script.
 
-**GitHub**: [https://github.com/cumakurt/litm](https://github.com/cumakurt/litm)
+## Quick start
 
-### Features
-
-- **Explainability First**: Every event includes a human-readable summary that answers:
-  - Who performed the action?
-  - What did they do?
-  - Why is it risky?
-  - Is it normal or anomalous?
-
-- **Security Context**: Automatic detection of:
-  - Privilege escalations (auid != uid)
-  - Destructive commands (rm -rf, chmod 777, etc.)
-  - Network activity (IP addresses, ports, connections)
-  - Critical file access (system files, configuration files)
-  - Risk level classification (low/medium/high)
-  - Session detection and grouping
-  - Command chain analysis
-  - Coordinated activities
-  - Behavioral anomalies
-
-- **Robust Parsing**: Handles:
-  - Multi-line audit records
-  - Missing correlations (log manipulation detection)
-  - Incomplete records
-  - Timestamp anomalies
-
-- **SOC-Ready Output**: 
-  - Colored terminal output
-  - Emoji risk indicators
-  - Time-sorted events
-  - Anomaly detection
-  - HTML interactive reports
-  - PDF export
-  - Multiple output formats (human, JSON, CSV, HTML, PDF)
-  
-- **Advanced Analysis Features**:
-  - Custom detection rules engine
-  - Command chain analysis
-  - Correlation engine for coordinated activities
-  - Statistical analysis and user behavior baselines
-  - IP address tracking and geolocation
-  - Multi-file analysis support
-
-### Installation
+The recommended Linux setup is:
 
 ```bash
-# Install dependencies
-pip install -r requirements.txt
+./run.sh
 ```
 
-### Usage
+`run.sh` detects the Linux distribution, finds Python 3.10+, creates `.venv`, installs only when the environment or dependency definition requires it, verifies the `litm` entry point, and then prints usage commands. It keeps normal output short. If setup fails, it shows the detailed log path and the last relevant log lines.
 
-The application can be run directly:
+![Idempotent Linux bootstrap](docs/screenshots/bootstrap.png)
+
+After setup:
+
+```bash
+.venv/bin/litm /var/log/audit/audit.log
+.venv/bin/litm --help
+```
+
+Manual installation is also supported:
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+litm /var/log/audit/audit.log
+```
+
+Direct execution remains available:
 
 ```bash
 python litm.py /var/log/audit/audit.log
 ```
 
-### Project Structure
+## CLI
 
-```
-Linux_Incident_Time_Machine/
-├── LICENSE                  # GPL-3.0 License
-├── README.md                # This file
-├── CHANGELOG.md             # Version history
-├── .gitignore               # Git ignore rules
-├── requirements.txt         # Production dependencies
-├── requirements-dev.txt     # Development dependencies
-├── __init__.py              # Package initialization
-│
-├── litm.py                # Main application (command-line interface)
-├── models.py              # Pydantic models for audit events
-├── parser.py              # Audit log parser
-├── timeline.py            # Timeline generation service
-├── config.py              # Configuration management
-├── exceptions.py          # Custom exception classes
-├── formatters.py          # Output formatters (JSON, CSV, HTML, PDF)
-├── metrics.py             # Processing metrics
-├── utils.py               # Utility functions (logging, user resolver)
-├── rules_engine.py        # Custom detection rules engine
-├── command_chain.py       # Command chain analysis
-├── correlation.py         # Correlation engine
-├── statistics.py          # Statistical analysis and baselines
-└── ip_tracker.py          # IP address tracking
-
+```text
+litm [audit_log] [--start DATETIME] [--end DATETIME] [--user USERNAME]
+     [--anomalies] [--verbose] [--output human|json|csv|html|pdf]
+     [--merge FILE ...] [--rules] [--command-chains] [--correlations]
+     [--statistics] [--behavioral-anomalies] [--ip-tracking]
+     [--output-file FILE] [--quiet] [--no-color] [--metrics]
 ```
 
-### Usage
+![CLI help](docs/screenshots/cli-help.png)
 
-#### Basic Usage
+Colors are disabled automatically when stdout is not a TTY. `--no-color` and the `NO_COLOR` environment variable provide explicit control. Machine formats do not print progress banners to stdout, so their output can be piped directly to another program.
+
+### Time, actor, and anomaly filters
+
+ISO-8601 filters without an offset are interpreted as UTC. `Z` and explicit offsets are accepted.
 
 ```bash
-# Analyze default audit log (/var/log/audit/audit.log)
-python litm.py
-
-# Analyze specific audit log file
-python litm.py /path/to/audit.log
+litm audit.log --start 2024-01-01T00:00:00Z --end 2024-01-02T00:00:00Z
+litm audit.log --user auid_1000
+litm audit.log --anomalies
 ```
 
-#### Filter by Time Range
+`--anomalies` returns only deduplicated anomaly events. It does not print an anomaly section and then repeat the full timeline.
 
-The `--start` and `--end` parameters allow you to analyze events within a specific time window. This is useful for:
-- Investigating incidents that occurred during a specific period
-- Focusing on events around a known incident time
-- Analyzing activity during business hours vs. off-hours
+![Actor and anomaly filtering](docs/screenshots/filters-anomalies.png)
+
+### Multi-file and rotated-log analysis
 
 ```bash
-# Events from a specific time
-python litm.py --start 2024-01-01T00:00:00
-
-# Events within a time range
-python litm.py --start 2024-01-01T00:00:00 --end 2024-01-02T00:00:00
+litm --merge audit.log.2 audit.log.1 audit.log
 ```
 
-#### Filter by User
+Files are parsed with isolated parser state and merged in timestamp order. Exact overlap from rotation is collapsed; the additional source location is retained in the event evidence.
+
+![Multi-file merge](docs/screenshots/merge.png)
+
+## Detection model
+
+### Identity and elevated execution
+
+LITM retains Linux Audit identity fields independently. It distinguishes:
+
+- `identity_transition`: an execution record has differing authenticated, real, or effective identities;
+- `is_privilege_escalation`: a non-root authenticated identity executed with effective UID 0;
+- login/authentication records: daemon `uid=0` is not treated as execution elevation.
+
+An elevated execution is normally medium severity. A security-sensitive path accessed under that context can raise the event to high severity. Severity describes impact; confidence describes how much structured evidence was available.
+
+### Context-aware destructive activity
+
+Classification uses executable and `argv`, including commands unwrapped from `sudo` or `shell -c`:
+
+| Observation | Severity |
+|---|---:|
+| `rm -rf /` | High |
+| deletion/truncation under `/var/log` | High |
+| `mkfs*` or `dd of=/dev/...` | High |
+| `rm -rf /tmp/example` | Medium |
+| `chmod 777 file` | Medium |
+| `chmod -R 777 /` | High |
+| firewall flush, shutdown, reboot, `userdel`, history clear | Medium |
+| ordinary `rm file` | Low/no destructive finding |
+
+Critical path matching respects path boundaries, so `/tmp/etc/shadow.backup` does not match `/etc/shadow`.
+
+### Built-in rules
+
+`--rules` returns only events matched by the built-in regular-expression rule set and adds the rule reason and matched evidence to JSON, CSV, HTML, and PDF output.
 
 ```bash
-python litm.py --user root
+litm audit.log --rules --output json
 ```
 
-#### Show Anomalies Only
+![Built-in rule evidence](docs/screenshots/rules.png)
+
+### Command chains and temporal correlation
+
+Command chains require a confirmed process relationship: same PID across exec or child `ppid` matching the previous PID. Same-user temporal proximity alone is not emitted as a causal chain.
+
+Temporal correlation uses bounded five-minute sliding windows and explicit actor/signal indexes. Cross-actor destructive activity, elevated execution, exact suspicious executable names, and shared IP observations are labeled low-confidence temporal patterns. Reports explicitly say that these patterns are not proof of coordination.
 
 ```bash
-python litm.py --anomalies
+litm audit.log --command-chains --correlations
 ```
 
-#### Output Formats
+![Confirmed command chain and bounded correlation](docs/screenshots/chains-correlations.png)
+
+### Statistics, behavioral heuristics, and IP scope
 
 ```bash
-# Human-readable (default)
-python litm.py /var/log/audit/audit.log
-
-# JSON output
-python litm.py --output json /var/log/audit/audit.log
-
-# CSV output
-python litm.py --output csv --output-file events.csv /var/log/audit/audit.log
-
-# HTML interactive report
-python litm.py --output html --output-file report.html /var/log/audit/audit.log
-
-# PDF report (requires reportlab)
-python litm.py --output pdf --output-file report.pdf /var/log/audit/audit.log
+litm audit.log --statistics --ip-tracking
+litm baseline.log --statistics --behavioral-anomalies
 ```
 
-#### Advanced Analysis Options
+IP parsing uses Python's `ipaddress` module and separates private, public, loopback, link-local, multicast, reserved, and malformed addresses. No geolocation request is made.
+
+![Statistics and IP scope](docs/screenshots/statistics-ip.png)
+
+Behavioral findings require at least 20 events for an actor. A singleton command in that sample is labeled rare, not malicious. The current CLI builds the descriptive baseline from the analyzed dataset; it does not claim to be a trained or historical behavioral model.
+
+![Behavioral minimum sample and rare command](docs/screenshots/behavioral.png)
+
+## Output formats
+
+All formats originate from one canonical timeline representation. Timestamps are timezone-aware ISO-8601 values in machine output, CSV columns are deterministic, and forensic provenance is included.
+
+### Human
 
 ```bash
-# Multi-file analysis - merge multiple audit logs
-python litm.py --merge audit1.log audit2.log audit3.log
-
-# Apply custom detection rules
-python litm.py --rules /var/log/audit/audit.log
-
-# Command chain analysis for suspicious patterns
-python litm.py --command-chains /var/log/audit/audit.log
-
-# Detect coordinated activities and correlations
-python litm.py --correlations /var/log/audit/audit.log
-
-# Statistical analysis
-python litm.py --statistics /var/log/audit/audit.log
-
-# Behavioral anomaly detection
-python litm.py --statistics --behavioral-anomalies /var/log/audit/audit.log
-
-# IP address tracking
-python litm.py --ip-tracking /var/log/audit/audit.log
+litm audit.log --verbose
+litm audit.log --output-file timeline.txt --no-color
 ```
 
-#### Other Advanced Options
+Human output sanitizes ANSI, C0/C1 control characters, and Unicode formatting controls before writing to a terminal. Broken pipes are handled quietly for normal Linux pipelines such as `litm ... | head`.
+
+### JSON
 
 ```bash
-# Show all events including low-risk (verbose mode)
-python litm.py --verbose
-
-# Quiet mode (minimal output)
-python litm.py --quiet
-
-# Show processing metrics
-python litm.py --metrics
-
-# Set log level
-python litm.py --log-level DEBUG
+litm audit.log --output json
+litm audit.log --output json --output-file events.json
 ```
 
-#### Combined Filters and Analysis
+The JSON root remains an array for backward compatibility. Each event includes `schema_version: "1.1"`, identity/process fields, classification booleans, confidence, reasons, evidence, network/file context, and provenance.
+
+![Canonical JSON output](docs/screenshots/json.png)
+
+### CSV
 
 ```bash
-# Comprehensive incident analysis with all features
-python litm.py --start 2024-01-01T00:00:00 --end 2024-01-02T00:00:00 \
-  --user root --anomalies --correlations --command-chains \
-  --statistics --behavioral-anomalies --ip-tracking \
-  --output html --output-file incident_report.html
-
-# Multi-file analysis with correlations
-python litm.py --merge audit1.log audit2.log --correlations \
-  --output json --output-file merged_analysis.json
-
-# Command chain analysis for specific user
-python litm.py --user suspicious_user --command-chains \
-  --statistics --output html --output-file user_analysis.html
+litm audit.log --output csv --output-file events.csv
 ```
 
-### Output Format
+Lists are compact JSON strings inside deterministic columns. Cells beginning with spreadsheet formula triggers are prefixed with an apostrophe.
 
-The tool generates a timeline with the following format:
+![Deterministic CSV output](docs/screenshots/csv.png)
 
-```
-[HH:MM:SS] ✓ user executed: ls -la
-[HH:MM:SS] ⚠ user used sudo to execute: systemctl restart nginx
-[HH:MM:SS] 🔥 user executed destructive command: rm -rf /tmp/test
-```
-
-- ✓ = Low risk
-- ⚠ = Medium risk  
-- 🔥 = High risk
-
-### Architecture
-
-#### Components
-
-1. **models.py**: Pydantic models for audit events with derived fields
-   - Automatic privilege escalation detection
-   - Destructive command detection
-   - Network activity detection
-   - Critical file access detection
-   - Risk level computation
-   - Human-readable summary generation
-
-2. **parser.py**: Audit log parser
-   - Multi-line record handling
-   - SYSCALL + EXECVE correlation by msg=audit ID
-   - Network information extraction (IP, port)
-   - File access information extraction
-   - Robust against log manipulation
-   - Anomaly detection
-
-3. **timeline.py**: Timeline generation service
-   - Event grouping by auid (authenticated user)
-   - Session detection (login → commands → logout)
-   - Privilege escalation tracking
-   - Anomaly pattern detection
-
-4. **rules_engine.py**: Custom detection rules engine
-   - Default detection rules (base64 obfuscation, pipe to shell, etc.)
-   - Custom regex pattern matching
-   - Rule management (add, remove, enable, disable)
-
-5. **command_chain.py**: Command chain analysis
-   - Suspicious command chain detection
-   - Obfuscation detection
-   - Download and execute pattern detection
-
-6. **correlation.py**: Correlation engine
-   - Coordinated activity detection
-   - Lateral movement detection
-   - IP-based correlation
-
-7. **statistics.py**: Statistical analysis
-   - User behavior baseline creation
-   - Off-hours activity detection
-   - Behavioral anomaly detection
-
-8. **ip_tracker.py**: IP address tracking
-   - IP extraction from events
-   - IP statistics
-   - Geolocation support (placeholder)
-
-9. **formatters.py**: Output formatters
-   - JSON, CSV, HTML, PDF formats
-   - Interactive HTML reports
-   - PDF report generation
-
-10. **litm.py**: Command-line interface
-    - Colored output
-    - Risk indicators
-    - Filtering options
-    - Summary statistics
-    - Integration of all analysis features
-
-### Security Considerations
-
-The parser includes robustness against log manipulation:
-
-- **Missing Correlations**: Detects when SYSCALL or EXECVE records are missing
-- **Timestamp Validation**: Flags future timestamps and mismatches
-- **Incomplete Records**: Handles partial records gracefully
-- **Chain of Custody**: Warns about potential log tampering
-
-### Feature Scope
-
-This tool includes:
-
-✅ Audit log parsing  
-✅ AUID / UID distinction  
-✅ Sudo / su detection  
-✅ Session extraction  
-✅ Human-readable timeline  
-✅ Network activity detection  
-✅ File access tracking  
-✅ Custom detection rules  
-✅ Command chain analysis  
-✅ Correlation engine  
-✅ Statistical analysis  
-✅ Behavioral anomaly detection  
-✅ IP address tracking  
-✅ Multi-file analysis  
-✅ HTML/PDF report generation  
-❌ Machine learning (out of scope)  
-❌ SIEM integration (out of scope)  
-
-### Example Output
-
-```
-Linux Incident Time Machine
-Analyzing: /var/log/audit/audit.log
-
-Parsed 150 audit events
-Showing 23 significant events (filtered 127 routine events)
-Use --verbose to show all events
-
-======================================================================
-EVENT TIMELINE (23 events)
-======================================================================
-
-📅 2025-01-15
-[10:23:15] ✓ uid_1000 logged in via pts/0
-[10:23:20] ✓ uid_1000 executed: ls -la
-[10:25:10] ⚠ uid_1000 used sudo to execute: systemctl restart nginx
-    ⚠ Privilege escalation (auid=1000 → uid=0)
-[10:26:30] 🔥 uid_1000 executed destructive command: rm -rf /tmp/test
-    🔥 Destructive command
-    📁 /tmp
-
-======================================================================
-SUMMARY
-======================================================================
-
-  Total events analyzed: 23
-  ✓ Low risk: 15
-  ⚠ Medium risk: 5
-  🔥 High risk: 3
-
-  ⚠ Privilege escalations: 3
-  🔥 Destructive actions: 1
-
-  Time range: 2025-01-15 10:23:15 → 2025-01-15 18:45:30
-```
-
-### Development
-
-The codebase follows these principles:
-
-- **Simplicity**: No over-engineering, straightforward code
-- **Readability**: Clear variable names and structure
-- **Security**: Robust against manipulation and missing data
-- **Explainability**: Every event tells a story
-
-### Running Tests
+### HTML
 
 ```bash
-# Install development dependencies
-pip install -r requirements-dev.txt
-
-# Run tests
-pytest tests/
-
-# Run tests with coverage
-pytest tests/ --cov=. --cov-report=html
+litm audit.log --output html --output-file report.html
 ```
 
-### License
+The report is self-contained and offline. It provides an executive summary, evidence time range, full-text search, severity and event-type filters, responsive event cards, confidence labels, expandable reasons/evidence/provenance, and print styles. Every dynamic value is HTML-escaped.
 
-This project is licensed under the GPL-3.0 License - see the [LICENSE](LICENSE) file for details.
+![Self-contained SOC/DFIR HTML report](docs/screenshots/html-report.png)
 
-### Developer
-
-**Developed by** [Cuma KURT](https://www.linkedin.com/in/cuma-kurt-34414917/)
-
-- Email: cumakurt@gmail.com
-- LinkedIn: [https://www.linkedin.com/in/cuma-kurt-34414917/](https://www.linkedin.com/in/cuma-kurt-34414917/)
-- GitHub: [https://github.com/cumakurt/litm](https://github.com/cumakurt/litm)
-
----
-
-<a name="türkçe"></a>
-## Türkçe
-
-Linux `audit.log` dosyalarından insan tarafından okunabilir, olay bazlı zaman çizelgeleri (timeline) üreten bir araç. SOC analistlerinin güvenlik olaylarını hızlıca anlaması ve bulgularını yönetime sunması için tasarlanmıştır.
-
-![Linux Incident Time Machine](litm.png)
-
-**GitHub**: [https://github.com/cumakurt/litm](https://github.com/cumakurt/litm)
-
-### Özellikler
-
-- **Açıklanabilirlik Öncelikli**: Her olay şu soruları cevaplayan insan okunabilir bir özet içerir:
-  - Kim işlemi gerçekleştirdi?
-  - Ne yaptı?
-  - Neden riskli?
-  - Normal mi anormal mi?
-
-- **Güvenlik Bağlamı**: Otomatik tespit:
-  - Yetki yükseltmeleri (auid != uid)
-  - Yıkıcı komutlar (rm -rf, chmod 777, vb.)
-  - Ağ aktiviteleri (IP adresleri, portlar, bağlantılar)
-  - Kritik dosya erişimleri (sistem dosyaları, yapılandırma dosyaları)
-  - Risk seviyesi sınıflandırması (düşük/orta/yüksek)
-  - Oturum tespiti ve gruplama
-  - Komut zinciri analizi
-  - Koordineli aktiviteler
-  - Davranışsal anomaliler
-
-- **Dayanıklı Ayrıştırma**: İşler:
-  - Çok satırlı audit kayıtları
-  - Eksik korelasyonlar (log manipülasyonu tespiti)
-  - Eksik kayıtlar
-  - Zaman damgası anomalileri
-
-- **SOC-Hazır Çıktı**: 
-  - Renkli terminal çıktısı
-  - Emoji risk göstergeleri
-  - Zaman sıralı olaylar
-  - Anomali tespiti
-  - İnteraktif HTML raporlar
-  - PDF dışa aktarma
-  - Çoklu çıktı formatları (human, JSON, CSV, HTML, PDF)
-  
-- **Gelişmiş Analiz Özellikleri**:
-  - Özel tespit kuralları motoru
-  - Komut zinciri analizi
-  - Koordineli aktiviteler için korelasyon motoru
-  - İstatistiksel analiz ve kullanıcı davranış baseline'ları
-  - IP adresi takibi ve coğrafi konum
-  - Çoklu dosya analizi desteği
-
-### Kurulum
+### PDF
 
 ```bash
-# Bağımlılıkları kur
-pip install -r requirements.txt
+litm audit.log --output pdf --output-file report.pdf
 ```
 
-### Kullanım
+PDF output uses A4 pages, wrapped monospace commands, repeated visual structure, page numbers, source provenance, and atomic replacement. A PDF generation error is reported at the output boundary and does not masquerade as a successful export.
 
-Uygulama doğrudan çalıştırılabilir:
+![Paginated PDF report](docs/screenshots/pdf-report.png)
+
+## Linux Audit semantics
+
+### Correlation key
+
+Records are correlated by the complete Audit message ID:
+
+```text
+msg=audit(epoch.fraction:serial)
+```
+
+The parser accepts bounded out-of-order correlation with up to 4,096 pending message IDs by default. `EOE` closes an event immediately. Identical duplicate records are ignored and diagnosed; multiple distinct `PATH` records are retained in order.
+
+### Supported normalized records
+
+| Record | Normalized behavior |
+|---|---|
+| `SYSCALL` | identity, groups, syscall, executable, PID/PPID, session, TTY |
+| `EXECVE` | bounded `argc`/`aN` arguments, quoted values, Audit hex values |
+| `CWD` | working directory |
+| `PATH` | all observed path names and basic syscall-derived operation |
+| `PROCTITLE` | NUL-separated fallback arguments when `EXECVE` is unavailable |
+| `SOCKADDR` | IPv4/IPv6 address and port from encoded sockaddr evidence |
+| `USER_LOGIN`, `USER_START`, `USER_END` | session lifecycle and `acct` actor evidence |
+| `USER_AUTH`, `USER_ACCT`, `LOGIN` | authentication observation |
+| `USER_CMD` | user-space command observation |
+| `EOE` | explicit event boundary |
+
+Unknown record types are counted as unsupported when they cannot contribute to a supported event. They are not silently relabeled as malformed or malicious.
+
+### Incomplete and malformed evidence
+
+- `SYSCALL` without `EXECVE` and `EXECVE` without `SYSCALL` can still produce partial execution events.
+- Missing correlation is a parser diagnostic, not a tampering verdict.
+- Invalid message IDs, orphan continuations, oversized lines, and model validation failures are separate diagnostics.
+- `auid=unset`, `-1`, and `4294967295` normalize to unavailable identity.
+- UTF-8 decoding uses replacement characters so malformed bytes are visible instead of crashing analysis.
+
+## Architecture
+
+```text
+audit file(s)
+    │
+    ▼
+bounded record correlation ── parser diagnostics
+    │
+    ▼
+AuditEvent + provenance + argv/paths/network
+    │
+    ├── deterministic classification and evidence
+    ├── session-aware timeline
+    ├── confirmed process chains
+    ├── bounded temporal correlation
+    ├── statistics / behavioral heuristics
+    └── IP scope analysis
+    │
+    ▼
+canonical TimelineEvent representation
+    │
+    ├── terminal
+    ├── JSON
+    ├── CSV
+    ├── offline HTML
+    └── PDF
+```
+
+The project intentionally remains a small flat-module application. `litm_statistics.py` avoids colliding with Python's standard-library `statistics` module when installed as a console script.
+
+## Security and privacy
+
+- Audit fields are treated as attacker-controlled display data.
+- HTML uses escaped text and no external assets.
+- PDF paragraphs escape ReportLab markup.
+- CSV neutralizes formula-capable cells.
+- Terminal output renders control characters visibly.
+- Text and report files use same-directory temporary files plus atomic replacement.
+- `--output-file` cannot overwrite an input evidence file.
+- Input is never uploaded. Runtime analysis is fully offline.
+- No telemetry, cloud service, LLM, API key, or network lookup is used.
+
+Installation may contact the configured Python package index when dependencies are not already available. Runtime does not require network access.
+
+## Performance and limits
+
+Run the reproducible synthetic benchmark with:
 
 ```bash
-python litm.py /var/log/audit/audit.log
+python -m benchmarks.benchmark_parser 10000 100000
 ```
 
-### Proje Yapısı
+The raw-record correlation window is bounded and records are released at `EOE`, but the CLI still retains the complete normalized event list for global sorting, timelines, correlation, and reports. Measurements on the development host under Python 3.13 with `tracemalloc` were:
 
-```
-Linux_Incident_Time_Machine/
-├── LICENSE                  # GPL-3.0 Lisansı
-├── README.md               # Bu dosya
-├── CHANGELOG.md            # Versiyon geçmişi
-├── .gitignore             # Git ignore kuralları
-├── requirements.txt        # Üretim bağımlılıkları
-├── requirements-dev.txt    # Geliştirme bağımlılıkları
-├── __init__.py            # Paket başlatma
-│
-├── litm.py                # Ana uygulama (komut satırı arayüzü)
-├── models.py              # Audit olayları için Pydantic modelleri
-├── parser.py              # Audit log ayrıştırıcı
-├── timeline.py            # Zaman çizelgesi üretim servisi
-├── config.py              # Konfigürasyon yönetimi
-├── exceptions.py          # Özel exception sınıfları
-├── formatters.py          # Çıktı formatlayıcıları (JSON, CSV, HTML, PDF)
-├── metrics.py             # İşleme metrikleri
-├── utils.py               # Yardımcı fonksiyonlar (logging, kullanıcı çözümleyici)
-├── rules_engine.py        # Özel tespit kuralları motoru
-├── command_chain.py       # Komut zinciri analizi
-├── correlation.py          # Korelasyon motoru
-├── statistics.py          # İstatistiksel analiz ve baseline'lar
-└── ip_tracker.py          # IP adresi takibi
+| Synthetic events | Elapsed | Throughput | Peak traced memory |
+|---:|---:|---:|---:|
+| 10,000 | 1.256 s | 7,963 events/s | 46.9 MiB |
+| 100,000 | 16.890 s | 5,921 events/s | 468.8 MiB |
 
+These figures describe this host and benchmark, not a universal guarantee. Multi-million-event or GB-scale full reports can require substantial memory. Streaming JSONL is not implemented in version 1.1.0.
 
-```
+Other deliberate limitations:
 
-### Kullanım
+- LITM does not hash or sign input evidence and is not a chain-of-custody system.
+- Numeric UIDs are not resolved through the analysis host's `/etc/passwd`; that database may belong to a different machine. `acct=` is used when the log provides it, otherwise labels remain numeric (`auid_1000`).
+- Syscall-number-to-operation mapping is intentionally small; syscall names are preferred when present.
+- `SOCKADDR` establishes an IP-family endpoint, not whether the socket was TCP or UDP.
+- SSH execution is a low-confidence remote-access candidate, not confirmed lateral movement.
+- Custom rule files, gzip input, stdin input, JSONL streaming, SIEM upload, and online geolocation are not implemented.
 
-#### Temel Kullanım
+## Configuration
+
+Environment variables:
+
+| Variable | Default | Accepted values |
+|---|---:|---|
+| `AUDIT_LOG_PATH` | `/var/log/audit/audit.log` | file path |
+| `SESSION_TIMEOUT` | `3600` | positive seconds |
+| `MAX_FILE_SIZE_MB` | `1000` | positive integer |
+| `ENABLE_ANOMALY_DETECTION` | `true` | `true/false`, `yes/no`, `on/off`, `1/0` |
+| `WARN_ON_ANOMALIES` | `true` | same boolean values |
+| `LOG_LEVEL` | `INFO` | `DEBUG` through `CRITICAL` |
+| `OUTPUT_FORMAT` | `human` | `human`, `json`, `csv`, `html`, `pdf` |
+
+Invalid values fall back to documented defaults with a warning.
+
+## Development and validation
+
+Install development tools:
 
 ```bash
-# Varsayılan audit log'u analiz et (/var/log/audit/audit.log)
-python litm.py
-
-# Belirli bir audit log dosyasını analiz et
-python litm.py /path/to/audit.log
+python -m pip install '.[dev]'
 ```
 
-#### Zaman Aralığı ile Filtreleme
-
-`--start` ve `--end` parametreleri belirli bir zaman penceresindeki olayları analiz etmenize olanak tanır. Bu şunlar için kullanışlıdır:
-- Belirli bir dönemde meydana gelen olayları araştırma
-- Bilinen bir olay zamanı etrafındaki olaylara odaklanma
-- İş saatleri vs. mesai dışı aktivite analizi
+Run the validation loop:
 
 ```bash
-# Belirli bir zamandan itibaren olaylar
-python litm.py --start 2024-01-01T00:00:00
-
-# Zaman aralığındaki olaylar
-python litm.py --start 2024-01-01T00:00:00 --end 2024-01-02T00:00:00
+python -m compileall .
+pytest -q
+pytest --cov=. --cov-report=term-missing
+mypy .
+flake8 .
+black --check .
+bash -n run.sh
 ```
 
-#### Kullanıcı ile Filtreleme
+Synthetic fixtures cover correlated execution records, multiple paths, sudo/effective UID semantics, IPv4/IPv6, authentication, malformed and incomplete data, duplicate/rotated logs, behavioral minimum samples, and an end-to-end reporting showcase. No customer log data is stored in the repository.
+
+Documentation screenshots are generated from the real CLI and reports:
 
 ```bash
-python litm.py --user root
+python scripts/generate_screenshots.py
 ```
 
-#### Sadece Anomalileri Göster
+The screenshot generator requires Chromium and `pdftoppm`; neither is a runtime dependency.
 
-```bash
-python litm.py --anomalies
+## Project layout
+
+```text
+.
+├── litm.py                     # CLI and orchestration
+├── parser.py                   # bounded Audit record correlation
+├── models.py                   # normalized model and classification
+├── timeline.py                 # filters, sessions, anomaly timeline
+├── command_chain.py            # confirmed process chains
+├── correlation.py              # bounded temporal correlations
+├── rules_engine.py             # compiled built-in detection rules
+├── litm_statistics.py          # descriptive and behavioral analysis
+├── ip_tracker.py               # IP extraction and scope classification
+├── formatters.py               # JSON, CSV, HTML, and PDF
+├── config.py                   # validated environment configuration
+├── run.sh                      # idempotent Linux bootstrap
+├── pyproject.toml              # packaging and tool configuration
+├── benchmarks/                 # reproducible synthetic benchmark
+├── scripts/                    # documentation asset generation
+├── docs/screenshots/           # real feature screenshots
+└── tests/                      # pytest suite and synthetic audit fixtures
 ```
 
-#### Çıktı Formatları
-
-```bash
-# İnsan okunabilir (varsayılan)
-python litm.py /var/log/audit/audit.log
-
-# JSON çıktı
-python litm.py --output json /var/log/audit/audit.log
-
-# CSV çıktı
-python litm.py --output csv --output-file events.csv /var/log/audit/audit.log
-
-# İnteraktif HTML rapor
-python litm.py --output html --output-file report.html /var/log/audit/audit.log
-
-# PDF rapor (reportlab gerektirir)
-python litm.py --output pdf --output-file report.pdf /var/log/audit/audit.log
-```
-
-#### Gelişmiş Analiz Seçenekleri
-
-```bash
-# Çoklu dosya analizi - birden fazla audit log'u birleştir
-python litm.py --merge audit1.log audit2.log audit3.log
-
-# Özel tespit kurallarını uygula
-python litm.py --rules /var/log/audit/audit.log
-
-# Şüpheli pattern'ler için komut zinciri analizi
-python litm.py --command-chains /var/log/audit/audit.log
-
-# Koordineli aktiviteler ve korelasyonları tespit et
-python litm.py --correlations /var/log/audit/audit.log
-
-# İstatistiksel analiz
-python litm.py --statistics /var/log/audit/audit.log
-
-# Davranışsal anomali tespiti
-python litm.py --statistics --behavioral-anomalies /var/log/audit/audit.log
-
-# IP adresi takibi
-python litm.py --ip-tracking /var/log/audit/audit.log
-```
-
-#### Diğer Gelişmiş Seçenekler
-
-```bash
-# Düşük riskli olaylar dahil tüm olayları göster (verbose modu)
-python litm.py --verbose
-
-# Sessiz mod (minimal çıktı)
-python litm.py --quiet
-
-# İşleme metriklerini göster
-python litm.py --metrics
-
-# Log seviyesini ayarla
-python litm.py --log-level DEBUG
-```
-
-#### Birleşik Filtreler ve Analiz
-
-```bash
-# Tüm özelliklerle kapsamlı olay analizi
-python litm.py --start 2024-01-01T00:00:00 --end 2024-01-02T00:00:00 \
-  --user root --anomalies --correlations --command-chains \
-  --statistics --behavioral-anomalies --ip-tracking \
-  --output html --output-file incident_report.html
-
-# Korelasyonlarla çoklu dosya analizi
-python litm.py --merge audit1.log audit2.log --correlations \
-  --output json --output-file merged_analysis.json
-
-# Belirli kullanıcı için komut zinciri analizi
-python litm.py --user suspicious_user --command-chains \
-  --statistics --output html --output-file user_analysis.html
-```
-
-### Çıktı Formatı
-
-Araç aşağıdaki formatta bir zaman çizelgesi üretir:
-
-```
-[HH:MM:SS] ✓ kullanıcı çalıştırdı: ls -la
-[HH:MM:SS] ⚠ kullanıcı sudo kullanarak çalıştırdı: systemctl restart nginx
-[HH:MM:SS] 🔥 kullanıcı yıkıcı komut çalıştırdı: rm -rf /tmp/test
-```
-
-- ✓ = Düşük risk
-- ⚠ = Orta risk  
-- 🔥 = Yüksek risk
-
-### Mimari
-
-#### Bileşenler
-
-1. **models.py**: Türetilmiş alanlarla audit olayları için Pydantic modelleri
-   - Otomatik yetki yükseltme tespiti
-   - Yıkıcı komut tespiti
-   - Ağ aktivitesi tespiti
-   - Kritik dosya erişimi tespiti
-   - Risk seviyesi hesaplama
-   - İnsan okunabilir özet üretimi
-
-2. **parser.py**: Audit log ayrıştırıcı
-   - Çok satırlı kayıt işleme
-   - msg=audit ID ile SYSCALL + EXECVE korelasyonu
-   - Ağ bilgisi çıkarımı (IP, port)
-   - Dosya erişim bilgisi çıkarımı
-   - Log manipülasyonuna karşı dayanıklı
-   - Anomali tespiti
-
-3. **timeline.py**: Zaman çizelgesi üretim servisi
-   - Auid (kimlik doğrulanmış kullanıcı) bazlı olay gruplama
-   - Oturum tespiti (giriş → komutlar → çıkış)
-   - Yetki yükseltme takibi
-   - Anomali desen tespiti
-
-4. **rules_engine.py**: Özel tespit kuralları motoru
-   - Varsayılan tespit kuralları (base64 obfuscation, pipe to shell, vb.)
-   - Özel regex pattern eşleştirme
-   - Kural yönetimi (ekle, kaldır, etkinleştir, devre dışı bırak)
-
-5. **command_chain.py**: Komut zinciri analizi
-   - Şüpheli komut zinciri tespiti
-   - Obfuscation tespiti
-   - İndirme ve çalıştırma pattern tespiti
-
-6. **correlation.py**: Korelasyon motoru
-   - Koordineli aktivite tespiti
-   - Lateral movement tespiti
-   - IP tabanlı korelasyon
-
-7. **statistics.py**: İstatistiksel analiz
-   - Kullanıcı davranış baseline oluşturma
-   - Mesai dışı aktivite tespiti
-   - Davranışsal anomali tespiti
-
-8. **ip_tracker.py**: IP adresi takibi
-   - Olaylardan IP çıkarımı
-   - IP istatistikleri
-   - Coğrafi konum desteği (placeholder)
-
-9. **formatters.py**: Çıktı formatlayıcıları
-   - JSON, CSV, HTML, PDF formatları
-   - İnteraktif HTML raporlar
-   - PDF rapor üretimi
-
-10. **litm.py**: Komut satırı arayüzü
-    - Renkli çıktı
-    - Risk göstergeleri
-    - Filtreleme seçenekleri
-    - Özet istatistikler
-    - Tüm analiz özelliklerinin entegrasyonu
-
-### Güvenlik Değerlendirmeleri
-
-Ayrıştırıcı log manipülasyonuna karşı dayanıklılık içerir:
-
-- **Eksik Korelasyonlar**: SYSCALL veya EXECVE kayıtları eksik olduğunda tespit eder
-- **Zaman Damgası Doğrulama**: Gelecek zaman damgalarını ve uyumsuzlukları işaretler
-- **Eksik Kayıtlar**: Kısmi kayıtları zarifçe işler
-- **Zincir Kanıtı**: Potansiyel log tahrifatı konusunda uyarır
-
-### Özellik Kapsamı
-
-Bu araç şunları içerir:
-
-✅ Audit log ayrıştırma  
-✅ AUID / UID ayrımı  
-✅ Sudo / su tespiti  
-✅ Oturum çıkarımı  
-✅ İnsan okunabilir zaman çizelgesi  
-✅ Ağ aktivitesi tespiti  
-✅ Dosya erişim takibi  
-✅ Özel tespit kuralları  
-✅ Komut zinciri analizi  
-✅ Korelasyon motoru  
-✅ İstatistiksel analiz  
-✅ Davranışsal anomali tespiti  
-✅ IP adresi takibi  
-✅ Çoklu dosya analizi  
-✅ HTML/PDF rapor üretimi  
-❌ Makine öğrenmesi (kapsam dışı)  
-❌ SIEM entegrasyonu (kapsam dışı)  
-
-### Örnek Çıktı
-
-```
-Linux Incident Time Machine
-Analyzing: /var/log/audit/audit.log
-
-Parsed 150 audit events
-Showing 23 significant events (filtered 127 routine events)
-Use --verbose to show all events
-
-======================================================================
-EVENT TIMELINE (23 events)
-======================================================================
-
-📅 2025-01-15
-[10:23:15] ✓ uid_1000 logged in via pts/0
-[10:23:20] ✓ uid_1000 executed: ls -la
-[10:25:10] ⚠ uid_1000 used sudo to execute: systemctl restart nginx
-    ⚠ Privilege escalation (auid=1000 → uid=0)
-[10:26:30] 🔥 uid_1000 executed destructive command: rm -rf /tmp/test
-    🔥 Destructive command
-    📁 /tmp
-
-======================================================================
-SUMMARY
-======================================================================
-
-  Total events analyzed: 23
-  ✓ Low risk: 15
-  ⚠ Medium risk: 5
-  🔥 High risk: 3
-
-  ⚠ Privilege escalations: 3
-  🔥 Destructive actions: 1
-
-  Time range: 2025-01-15 10:23:15 → 2025-01-15 18:45:30
-```
-
-### Geliştirme
-
-Kod tabanı şu ilkelere uyar:
-
-- **Basitlik**: Gereksiz karmaşıklık yok, düz kod
-- **Okunabilirlik**: Net değişken isimleri ve yapı
-- **Güvenlik**: Manipülasyon ve eksik verilere karşı dayanıklı
-- **Açıklanabilirlik**: Her olay bir hikaye anlatır
-
-### Testleri Çalıştırma
-
-```bash
-# Geliştirme bağımlılıklarını kur
-pip install -r requirements-dev.txt
-
-# Testleri çalıştır
-pytest tests/
-
-# Kapsam ile testleri çalıştır
-pytest tests/ --cov=. --cov-report=html
-```
-
-### Lisans
-
-Bu proje GPL-3.0 Lisansı altında lisanslanmıştır - detaylar için [LICENSE](LICENSE) dosyasına bakın.
-
-### Geliştirici
-
-**Geliştiren**: [Cuma KURT](https://www.linkedin.com/in/cuma-kurt-34414917/)
-
-- Email: cumakurt@gmail.com
-- LinkedIn: [https://www.linkedin.com/in/cuma-kurt-34414917/](https://www.linkedin.com/in/cuma-kurt-34414917/)
-- GitHub: [https://github.com/cumakurt/litm](https://github.com/cumakurt/litm)
+## Compatibility notes for 1.1.0
+
+- The JSON root remains an array; new canonical fields are additive and identified by `schema_version`.
+- Machine timestamps now include the UTC offset.
+- `auid != uid` alone no longer means malicious privilege escalation.
+- Login daemon UID differences no longer raise elevated-execution findings.
+- Command and network detection now require exact executable context instead of substrings.
+- Missing execution correlation is no longer described as proof of log manipulation.
+- `statistics.py` was renamed to `litm_statistics.py` so the installed `litm` command cannot import the standard-library module by mistake.
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE).

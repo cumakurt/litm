@@ -1,319 +1,226 @@
-"""
-Correlation engine for detecting coordinated activities and lateral movement.
-"""
-import logging
-from typing import List, Optional, Dict, Set, Tuple
-from dataclasses import dataclass
-from datetime import datetime, timedelta
-from collections import defaultdict
+"""Bounded temporal correlation without unsupported causal claims."""
 
-from models import AuditEvent, RiskLevel
+from __future__ import annotations
+
+import logging
+import re
+from collections import Counter, defaultdict, deque
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
+
+from models import AuditEvent, EventType, RiskLevel, command_tokens, executable_basename
 
 
 @dataclass
 class Correlation:
-    """Represents correlated events."""
-    events: List[AuditEvent]
+    """Events sharing an explicit signal inside a bounded time window."""
+
+    events: list[AuditEvent]
     correlation_type: str
     description: str
     risk_level: RiskLevel
     timestamp: datetime
-    users_involved: Set[Optional[str]]
-    auids_involved: Set[Optional[int]]
+    users_involved: set[str]
+    auids_involved: set[int | None]
+    confidence: str = "low"
 
 
 @dataclass
 class LateralMovement:
-    """Represents lateral movement pattern."""
-    source_user: Optional[str]
-    target_user: Optional[str]
-    source_auid: Optional[int]
-    target_auid: Optional[int]
-    events: List[AuditEvent]
+    """Low-confidence remote-access candidate retained for API compatibility."""
+
+    source_user: str | None
+    target_user: str | None
+    source_auid: int | None
+    target_auid: int | None
+    events: list[AuditEvent]
     timestamp: datetime
     risk_level: RiskLevel
+    confidence: str = "low"
 
 
 class CorrelationEngine:
-    """Correlate events across users and time."""
-    
-    # Time window for correlation (seconds)
-    CORRELATION_TIME_WINDOW = 300  # 5 minutes
-    
-    def __init__(self, logger: Optional[logging.Logger] = None):
-        """Initialize correlation engine.
-        
-        Args:
-            logger: Optional logger instance
-        """
+    """Correlate shared signals in O(n log n) time plus bounded windows."""
+
+    CORRELATION_TIME_WINDOW = 300
+    SUSPICIOUS_COMMANDS = frozenset(
+        {
+            "bash",
+            "chmod",
+            "chown",
+            "curl",
+            "nc",
+            "netcat",
+            "ncat",
+            "perl",
+            "python",
+            "rm",
+            "scp",
+            "sh",
+            "ssh",
+            "wget",
+        }
+    )
+
+    def __init__(self, logger: logging.Logger | None = None) -> None:
         self.logger = logger or logging.getLogger(__name__)
-    
-    def detect_coordinated_activity(self, events: List[AuditEvent]) -> List[Correlation]:
-        """Detect coordinated suspicious activity.
-        
-        Args:
-            events: List of audit events
-            
-        Returns:
-            List of correlations
-        """
-        correlations: List[Correlation] = []
-        
-        # Group events by time windows
-        time_windows = self._group_by_time_windows(events)
-        
-        for window_events in time_windows:
-            # Check for similar commands from different users
-            similar_commands = self._find_similar_commands(window_events)
-            if similar_commands:
-                correlations.extend(similar_commands)
-            
-            # Check for privilege escalation from multiple users
-            privilege_escalations = [
-                e for e in window_events
-                if e.is_privilege_escalation
-            ]
-            
-            if len(privilege_escalations) > 1:
-                unique_users = set(e.user for e in privilege_escalations if e.user)
-                if len(unique_users) > 1:
-                    correlations.append(Correlation(
-                        events=privilege_escalations,
-                        correlation_type="coordinated_privilege_escalation",
-                        description=f"Multiple users ({len(unique_users)}) escalated privileges within {self.CORRELATION_TIME_WINDOW}s",
-                        risk_level=RiskLevel.HIGH,
-                        timestamp=window_events[0].timestamp,
-                        users_involved=unique_users,
-                        auids_involved=set(e.auid for e in privilege_escalations)
-                    ))
-            
-            # Check for destructive actions from multiple users
-            destructive_actions = [
-                e for e in window_events
-                if e.is_destructive
-            ]
-            
-            if len(destructive_actions) > 1:
-                unique_users = set(e.user for e in destructive_actions if e.user)
-                if len(unique_users) > 1:
-                    correlations.append(Correlation(
-                        events=destructive_actions,
-                        correlation_type="coordinated_destructive_action",
-                        description=f"Multiple users ({len(unique_users)}) performed destructive actions within {self.CORRELATION_TIME_WINDOW}s",
-                        risk_level=RiskLevel.HIGH,
-                        timestamp=window_events[0].timestamp,
-                        users_involved=unique_users,
-                        auids_involved=set(e.auid for e in destructive_actions)
-                    ))
-        
-        return correlations
-    
-    def _group_by_time_windows(self, events: List[AuditEvent]) -> List[List[AuditEvent]]:
-        """Group events into time windows.
-        
-        Args:
-            events: List of events
-            
-        Returns:
-            List of event groups within time windows
-        """
-        if not events:
-            return []
-        
-        sorted_events = sorted(events, key=lambda e: e.timestamp)
-        windows: List[List[AuditEvent]] = []
-        current_window: List[AuditEvent] = [sorted_events[0]]
-        window_start = sorted_events[0].timestamp
-        
-        for event in sorted_events[1:]:
-            time_diff = (event.timestamp - window_start).total_seconds()
-            
-            if time_diff <= self.CORRELATION_TIME_WINDOW:
-                current_window.append(event)
-            else:
-                if len(current_window) > 1:
-                    windows.append(current_window)
-                current_window = [event]
-                window_start = event.timestamp
-        
-        if len(current_window) > 1:
-            windows.append(current_window)
-        
-        return windows
-    
-    def _find_similar_commands(self, events: List[AuditEvent]) -> List[Correlation]:
-        """Find similar commands executed by different users.
-        
-        Args:
-            events: Events in a time window
-            
-        Returns:
-            List of correlations
-        """
-        correlations: List[Correlation] = []
-        
-        # Group by command pattern
-        command_groups: Dict[str, List[AuditEvent]] = defaultdict(list)
-        
+
+    def detect_coordinated_activity(self, events: list[AuditEvent]) -> list[Correlation]:
+        """Return temporal patterns; timing alone is never described as coordination proof."""
+
+        correlations: list[Correlation] = []
+        correlations.extend(
+            self._correlate_signal(
+                [event for event in events if event.is_privilege_escalation],
+                correlation_type="temporal_elevation_pattern",
+                description="Multiple authenticated actors used elevated execution",
+            )
+        )
+        correlations.extend(
+            self._correlate_signal(
+                [event for event in events if event.is_destructive],
+                correlation_type="temporal_destructive_pattern",
+                description="Multiple authenticated actors performed destructive actions",
+            )
+        )
+
+        command_groups: dict[str, list[AuditEvent]] = defaultdict(list)
         for event in events:
-            if not event.command:
+            base = executable_basename(event.exe, command_tokens(event.command, event.argv))
+            if base in self.SUSPICIOUS_COMMANDS:
+                command_groups[base].append(event)
+        for base in sorted(command_groups):
+            correlations.extend(
+                self._correlate_signal(
+                    command_groups[base],
+                    correlation_type="temporal_command_pattern",
+                    description=f"Multiple authenticated actors executed '{base}'",
+                )
+            )
+
+        correlations.sort(
+            key=lambda item: (
+                item.timestamp,
+                item.correlation_type,
+                sorted(item.auids_involved, key=lambda value: -1 if value is None else value),
+            )
+        )
+        return correlations
+
+    def _correlate_signal(
+        self,
+        events: list[AuditEvent],
+        *,
+        correlation_type: str,
+        description: str,
+    ) -> list[Correlation]:
+        """Find disjoint cross-actor windows using a deque and actor counter."""
+
+        ordered = sorted(events, key=lambda event: event.timestamp)
+        window: deque[AuditEvent] = deque()
+        actor_counts: Counter[str] = Counter()
+        results: list[Correlation] = []
+
+        for event in ordered:
+            actor = self._actor_key(event)
+            while (
+                window
+                and (event.timestamp - window[0].timestamp).total_seconds()
+                > self.CORRELATION_TIME_WINDOW
+            ):
+                removed = window.popleft()
+                removed_actor = self._actor_key(removed)
+                if removed_actor:
+                    actor_counts[removed_actor] -= 1
+                    if actor_counts[removed_actor] == 0:
+                        del actor_counts[removed_actor]
+            window.append(event)
+            if actor:
+                actor_counts[actor] += 1
+
+            if len(actor_counts) < 2:
                 continue
-            
-            # Normalize command (remove arguments, keep base command)
-            base_command = self._extract_base_command(event.command)
-            if base_command:
-                command_groups[base_command].append(event)
-        
-        # Find commands executed by multiple users
-        for base_cmd, cmd_events in command_groups.items():
-            unique_users = set(e.user for e in cmd_events if e.user)
-            
-            if len(unique_users) > 1 and len(cmd_events) >= 2:
-                # Check if it's a suspicious command
-                if self._is_suspicious_command(base_cmd):
-                    correlations.append(Correlation(
-                        events=cmd_events,
-                        correlation_type="coordinated_command",
-                        description=f"Multiple users ({len(unique_users)}) executed similar command: {base_cmd}",
-                        risk_level=RiskLevel.MEDIUM,
-                        timestamp=cmd_events[0].timestamp,
-                        users_involved=unique_users,
-                        auids_involved=set(e.auid for e in cmd_events)
-                    ))
-        
-        return correlations
-    
-    def _extract_base_command(self, command: str) -> Optional[str]:
-        """Extract base command from full command string.
-        
-        Args:
-            command: Full command string
-            
-        Returns:
-            Base command name or None
-        """
-        if not command:
-            return None
-        
-        # Split and get first part
-        parts = command.strip().split()
-        if parts:
-            # Remove path, keep just command name
-            base = parts[0].split('/')[-1]
-            return base.lower()
-        
-        return None
-    
-    def _is_suspicious_command(self, command: str) -> bool:
-        """Check if command is suspicious for coordination.
-        
-        Args:
-            command: Base command name
-            
-        Returns:
-            True if suspicious
-        """
-        suspicious_commands = [
-            'curl', 'wget', 'nc', 'netcat', 'ssh', 'scp',
-            'rm', 'chmod', 'chown', 'mv', 'cp',
-            'python', 'perl', 'ruby', 'bash', 'sh'
-        ]
-        
-        return command.lower() in suspicious_commands
-    
-    def detect_lateral_movement(self, events: List[AuditEvent]) -> List[LateralMovement]:
-        """Detect lateral movement patterns.
-        
-        Args:
-            events: List of audit events
-            
-        Returns:
-            List of lateral movement detections
-        """
-        movements: List[LateralMovement] = []
-        
-        # Group events by user
-        events_by_user: Dict[Optional[int], List[AuditEvent]] = defaultdict(list)
-        for event in events:
-            events_by_user[event.auid].append(event)
-        
-        # Look for su/ssh patterns indicating user switching
-        from models import EventType
-        for auid, user_events in events_by_user.items():
-            for event in user_events:
-                if event.event_type == EventType.SU and event.command:
-                    # Try to extract target user
-                    target_user = self._extract_target_user(event.command)
-                    if target_user and target_user != event.user:
-                        movements.append(LateralMovement(
-                            source_user=event.user,
-                            target_user=target_user,
-                            source_auid=auid,
-                            target_auid=None,  # Would need to resolve
-                            events=[event],
-                            timestamp=event.timestamp,
-                            risk_level=RiskLevel.MEDIUM
-                        ))
-        
+            correlated_events = list(window)
+            users = {candidate.user for candidate in correlated_events if candidate.user}
+            risk = self._highest_risk(candidate.risk_level for candidate in correlated_events)
+            results.append(
+                Correlation(
+                    events=correlated_events,
+                    correlation_type=correlation_type,
+                    description=(
+                        f"{description} within {self.CORRELATION_TIME_WINDOW}s; "
+                        "this is temporal correlation, not proof of coordination"
+                    ),
+                    risk_level=risk,
+                    timestamp=correlated_events[0].timestamp,
+                    users_involved=users,
+                    auids_involved={candidate.auid for candidate in correlated_events},
+                )
+            )
+            window.clear()
+            actor_counts.clear()
+        return results
+
+    @staticmethod
+    def _actor_key(event: AuditEvent) -> str | None:
+        if event.auid is not None:
+            return f"auid:{event.auid}"
+        return f"user:{event.user}" if event.user else None
+
+    @staticmethod
+    def _highest_risk(levels: Iterable[RiskLevel]) -> RiskLevel:
+        rank = {RiskLevel.LOW: 0, RiskLevel.MEDIUM: 1, RiskLevel.HIGH: 2}
+        return max(levels, key=rank.__getitem__)
+
+    def detect_lateral_movement(self, events: list[AuditEvent]) -> list[LateralMovement]:
+        """Return low-confidence SSH remote-access candidates, never confirmed movement."""
+
+        movements: list[LateralMovement] = []
+        for event in sorted(events, key=lambda candidate: candidate.timestamp):
+            if event.event_type != EventType.NETWORK or not event.command:
+                continue
+            tokens = command_tokens(event.command, event.argv)
+            if executable_basename(event.exe, tokens) != "ssh":
+                continue
+            target_user = self._extract_ssh_target(tokens)
+            movements.append(
+                LateralMovement(
+                    source_user=event.user,
+                    target_user=target_user,
+                    source_auid=event.auid,
+                    target_auid=None,
+                    events=[event],
+                    timestamp=event.timestamp,
+                    risk_level=RiskLevel.LOW,
+                )
+            )
         return movements
-    
-    def _extract_target_user(self, command: str) -> Optional[str]:
-        """Extract target user from su/ssh command.
-        
-        Args:
-            command: Command string
-            
-        Returns:
-            Target username or None
-        """
-        # Pattern: su - username, su username, ssh user@host
-        patterns = [
-            r'su\s+-\s+(\w+)',
-            r'su\s+(\w+)',
-            r'ssh\s+(\w+)@',
-        ]
-        
-        import re
-        for pattern in patterns:
-            match = re.search(pattern, command)
+
+    @staticmethod
+    def _extract_ssh_target(tokens: list[str]) -> str | None:
+        for token in tokens[1:]:
+            match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_.-]*)@[^@]+", token)
             if match:
                 return match.group(1)
-        
         return None
-    
-    def correlate_by_ip(self, events: List[AuditEvent]) -> List[Correlation]:
-        """Correlate events by IP address.
-        
-        Args:
-            events: List of audit events
-            
-        Returns:
-            List of IP-based correlations
-        """
-        correlations: List[Correlation] = []
-        
-        # Group by IP
-        ip_groups: Dict[str, List[AuditEvent]] = defaultdict(list)
-        
+
+    def correlate_by_ip(self, events: list[AuditEvent]) -> list[Correlation]:
+        """Correlate shared IP observations only inside the configured time window."""
+
+        groups: dict[str, list[AuditEvent]] = defaultdict(list)
         for event in events:
-            if event.dst_ip:
-                ip_groups[event.dst_ip].append(event)
-            elif event.src_ip:
-                ip_groups[event.src_ip].append(event)
-        
-        # Find IPs accessed by multiple users
-        for ip, ip_events in ip_groups.items():
-            unique_users = set(e.user for e in ip_events if e.user)
-            
-            if len(unique_users) > 1:
-                correlations.append(Correlation(
-                    events=ip_events,
-                    correlation_type="shared_ip_access",
-                    description=f"Multiple users ({len(unique_users)}) accessed IP: {ip}",
-                    risk_level=RiskLevel.MEDIUM,
-                    timestamp=ip_events[0].timestamp,
-                    users_involved=unique_users,
-                    auids_involved=set(e.auid for e in ip_events)
-                ))
-        
+            for address in dict.fromkeys((event.src_ip, event.dst_ip)):
+                if address:
+                    groups[address].append(event)
+
+        correlations: list[Correlation] = []
+        for address in sorted(groups):
+            correlations.extend(
+                self._correlate_signal(
+                    groups[address],
+                    correlation_type="temporal_shared_ip",
+                    description=f"Multiple authenticated actors referenced IP {address}",
+                )
+            )
         return correlations

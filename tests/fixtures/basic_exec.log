@@ -1,0 +1,6 @@
+type=SYSCALL msg=audit(1700000000.001:100): arch=c000003e syscall=59 success=yes exit=0 ppid=400 pid=401 auid=1000 uid=1000 gid=1000 euid=1000 suid=1000 fsuid=1000 egid=1000 sgid=1000 fsgid=1000 tty=pts0 ses=7 exe="/usr/bin/cat"
+type=EXECVE msg=audit(1700000000.001:100): argc=2 a0="cat" a1="file with spaces.txt"
+type=CWD msg=audit(1700000000.001:100): cwd="/home/analyst"
+type=PATH msg=audit(1700000000.001:100): item=0 name="/usr/bin/cat" inode=10 nametype=NORMAL
+type=PATH msg=audit(1700000000.001:100): item=1 name="/home/analyst/file with spaces.txt" inode=11 nametype=NORMAL
+type=EOE msg=audit(1700000000.001:100):

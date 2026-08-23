@@ -1,0 +1,3 @@
+this is not an audit record
+type=SYSCALL malformed without message id
+type=UNKNOWN msg=audit(not-a-time:4): data=value
